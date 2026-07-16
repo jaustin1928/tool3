@@ -126,7 +126,7 @@ def build_engine(input_binary, output_binary, dry_run=False):
                     replacement = None
 
                     # --- Candidate Selection Logic ---
-                    if instr.mnemonic in ("xor", "test", "cmp", "xchg"):
+                    if instr.mnemonic in ("xor", "test", "cmp", "xchg", "add", "sub", "or"):
                         candidate_count += 1
 
                     # --- Mutation Rules (Semantic Substitution) ---
@@ -169,7 +169,47 @@ def build_engine(input_binary, output_binary, dry_run=False):
                         reg_id1 = instr.operands[1].reg
                         reg_name0 = instr.reg_name(reg_id0)
                         reg_name1 = instr.reg_name(reg_id1)
-                        replacement = f"xchg {reg_name1}, {reg_name0}"                          
+                        replacement = f"xchg {reg_name1}, {reg_name0}"      
+
+                    # Rule 5: SUB reg, reg -> XOR reg, reg
+                    # Both zero the register and clear CF/OF. Exact same encoding length.
+                    elif (
+                        instr.id == X86_INS_SUB
+                        and len(instr.operands) == 2
+                        and same_register(instr.operands[0], instr.operands[1])
+                    ):
+                        replacement = f"xor {instr.op_str}"
+
+                    # Rule 6: OR reg, reg -> TEST reg, reg
+                    # Inverse of Rule 2. Both update flags similarly without changing the register value.
+                    elif (
+                        instr.id == X86_INS_OR
+                        and len(instr.operands) == 2
+                        and same_register(instr.operands[0], instr.operands[1])
+                    ):
+                        replacement = f"test {instr.op_str}"
+
+                    # Rule 7: ADD reg, 0 -> SUB reg, 0
+                    elif instr.mnemonic == "add":
+                        if (
+                            len(instr.operands) == 2 
+                            and instr.operands[1].type == X86_OP_IMM 
+                            and instr.operands[1].imm == 0
+                        ):
+                            if instr.operands[0].type == X86_OP_REG:
+                                reg_name = instr.reg_name(instr.operands[0].reg)
+                                replacement = f"sub {reg_name}, 0"
+
+                    # Rule 8: SUB reg, 0 -> ADD reg, 0
+                    elif instr.mnemonic == "sub":
+                        if (
+                            len(instr.operands) == 2 
+                            and instr.operands[1].type == X86_OP_IMM 
+                            and instr.operands[1].imm == 0
+                        ):
+                            if instr.operands[0].type == X86_OP_REG:
+                                reg_name = instr.reg_name(instr.operands[0].reg)
+                                replacement = f"add {reg_name}, 0"                 
 
                     if not replacement:
                         continue
