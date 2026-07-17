@@ -1,7 +1,7 @@
 """
 Binary Semantic Mutation Engine
 This script performs static binary obfuscation by identifying and substituting 
-equivalent x86_64 instructions within executable ELF segments.
+equivalent x86 and x86_64 instructions within executable ELF segments.
 """
 
 import argparse
@@ -78,10 +78,10 @@ def build_engine(input_binary, output_binary, dry_run=False):
         file_buffer = bytearray(f.read())
 
     # Detect architecture dynamically and initialize engines
-    if binary.header.machine_type == lief.ELF.ARCH.x86_64:
+    if binary.header.machine_type == lief.ELF.ARCH.X86_64:
         md = Cs(CS_ARCH_X86, CS_MODE_64)
         ks = Ks(KS_ARCH_X86, KS_MODE_64)
-    elif binary.header.machine_type == lief.ELF.ARCH.i386:
+    elif binary.header.machine_type == lief.ELF.ARCH.I386:
         md = Cs(CS_ARCH_X86, CS_MODE_32)
         ks = Ks(KS_ARCH_X86, KS_MODE_32)
     else:
