@@ -11,9 +11,9 @@ import shutil
 import sys
 from collections import Counter
 
-from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_MODE_32
 from capstone.x86 import *
-from keystone import Ks, KS_ARCH_X86, KS_MODE_64
+from keystone import Ks, KS_ARCH_X86, KS_MODE_64, KS_MODE_32
 
 
 def same_register(op1, op2):
@@ -63,6 +63,13 @@ def build_engine(input_binary, output_binary, dry_run=False):
         print("[-] Failed to parse binary")
         sys.exit(1)
 
+    # --- Preflight Checks ---
+    if not isinstance(binary, lief.ELF.Binary):
+        print("[-] Error: Input is not an ELF binary")
+        sys.exit(1)
+
+
+
     sections = get_executable_sections(binary)
     print(f"[*] Executable sections: {len(sections)}")
 
@@ -70,12 +77,20 @@ def build_engine(input_binary, output_binary, dry_run=False):
     with open(input_binary, "rb") as f:
         file_buffer = bytearray(f.read())
 
-    # Initialize disassembly (Capstone) and assembly (Keystone) engines
-    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    # Detect architecture dynamically and initialize engines
+    if binary.header.machine_type == lief.ELF.ARCH.x86_64:
+        md = Cs(CS_ARCH_X86, CS_MODE_64)
+        ks = Ks(KS_ARCH_X86, KS_MODE_64)
+    elif binary.header.machine_type == lief.ELF.ARCH.i386:
+        md = Cs(CS_ARCH_X86, CS_MODE_32)
+        ks = Ks(KS_ARCH_X86, KS_MODE_32)
+    else:
+        print(f"[-] Error: Unsupported architecture ({binary.header.machine_type.name}).")
+        sys.exit(1)
+
+    # Configure disassembly engine settings
     md.detail = True
     md.skipdata = True
-
-    ks = Ks(KS_ARCH_X86, KS_MODE_64)
 
     instruction_counter = Counter()
     total_decoded = 0
@@ -151,6 +166,7 @@ def build_engine(input_binary, output_binary, dry_run=False):
 
                     # Rule 3: CMP reg, 0 -> TEST reg, reg
                     # Both effectively set ZF based on the value in the register.
+                    # NOTE THIS RULE WILL BE IGNORED on 32 bit binaries
                     elif instr.mnemonic == "cmp":
                         if len(instr.operands) == 2 and instr.operands[1].type == X86_OP_IMM and instr.operands[1].imm == 0:
                             if instr.operands[0].type == X86_OP_REG:
