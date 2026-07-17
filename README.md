@@ -4,7 +4,7 @@ WARNING: THIS IS A PoC RESEARCH PROJECT, DO NOT RUN ON ANY PROD ENVIRONMENTS
 
 
 ## About
-This tool is designed to transform a 32 or 64-bit x86 ELF binary by swapping out opcodes and operands with functional equivelents of the same size. This can be a useful component for creating adversrial examples of malware. This tool does not require source code.
+This tool is designed to transform a 32 or 64-bit x86 ELF binary by swapping out opcodes and operands with functional equivalents of the same size. This can be a useful component for creating adversrial examples of malware. This tool does not require source code.
 
 ## Mutation Rules
 The engine currently implements eight semantic substitution rules:
