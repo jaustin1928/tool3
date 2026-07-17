@@ -4,14 +4,18 @@ WARNING: THIS IS A PoC RESEARCH PROJECT, DO NOT RUN ON ANY PROD ENVIRONMENTS
 
 
 ## About
-This tool is designed to transform an ELF binary by swapping out opcodes and operands with functional equivelents of the same size. This can be a useful component for creating adversrial examples of malware. 
+This tool is designed to transform a 32 or 64-bit x86 ELF binary by swapping out opcodes and operands with functional equivalents of the same size. This can be a useful component for creating adversrial examples of malware. This tool does not require source code.
 
 ## Mutation Rules
-The engine currently implements four primary semantic substitution rules:
+The engine currently implements eight semantic substitution rules:
 1. **Zeroing Registers**: `XOR reg, reg` $\rightarrow$ `SUB reg, reg`
 2. **Evaluation**: `TEST reg, reg` $\rightarrow$ `OR reg, reg`
 3. **Null Comparisons**: `CMP reg, 0` $\rightarrow$ `TEST reg, reg`
 4. **Commutative Swaps**: `XCHG regA, regB` $\rightarrow$ `XCHG regB, regA`
+5. **Inverse Zeroing**: `SUB reg, reg` $\rightarrow$ `XOR reg, reg`
+6. **Inverse Evaluation**: `OR reg, reg` $\rightarrow$ `TEST reg, reg`
+7. **Zero-Arithmetic Addition**: `ADD reg, 0` $\rightarrow$ `SUB reg, 0`
+8. **Zero-Arithmetic Subtraction**: `SUB reg, 0` $\rightarrow$ `ADD reg, 0`
 
 ## Installation
 This project was created on kali and meant to be used on Linux machines.

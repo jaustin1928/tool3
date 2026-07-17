@@ -1,7 +1,7 @@
 """
 Binary Semantic Mutation Engine
 This script performs static binary obfuscation by identifying and substituting 
-equivalent x86_64 instructions within executable ELF segments.
+equivalent x86 and x86_64 instructions within executable ELF segments.
 """
 
 import argparse
@@ -11,9 +11,9 @@ import shutil
 import sys
 from collections import Counter
 
-from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_MODE_32
 from capstone.x86 import *
-from keystone import Ks, KS_ARCH_X86, KS_MODE_64
+from keystone import Ks, KS_ARCH_X86, KS_MODE_64, KS_MODE_32
 
 
 def same_register(op1, op2):
@@ -63,6 +63,13 @@ def build_engine(input_binary, output_binary, dry_run=False):
         print("[-] Failed to parse binary")
         sys.exit(1)
 
+    # --- Preflight Checks ---
+    if not isinstance(binary, lief.ELF.Binary):
+        print("[-] Error: Input is not an ELF binary")
+        sys.exit(1)
+
+
+
     sections = get_executable_sections(binary)
     print(f"[*] Executable sections: {len(sections)}")
 
@@ -70,12 +77,20 @@ def build_engine(input_binary, output_binary, dry_run=False):
     with open(input_binary, "rb") as f:
         file_buffer = bytearray(f.read())
 
-    # Initialize disassembly (Capstone) and assembly (Keystone) engines
-    md = Cs(CS_ARCH_X86, CS_MODE_64)
+    # Detect architecture dynamically and initialize engines
+    if binary.header.machine_type == lief.ELF.ARCH.X86_64:
+        md = Cs(CS_ARCH_X86, CS_MODE_64)
+        ks = Ks(KS_ARCH_X86, KS_MODE_64)
+    elif binary.header.machine_type == lief.ELF.ARCH.I386:
+        md = Cs(CS_ARCH_X86, CS_MODE_32)
+        ks = Ks(KS_ARCH_X86, KS_MODE_32)
+    else:
+        print(f"[-] Error: Unsupported architecture ({binary.header.machine_type.name}).")
+        sys.exit(1)
+
+    # Configure disassembly engine settings
     md.detail = True
     md.skipdata = True
-
-    ks = Ks(KS_ARCH_X86, KS_MODE_64)
 
     instruction_counter = Counter()
     total_decoded = 0
@@ -126,7 +141,7 @@ def build_engine(input_binary, output_binary, dry_run=False):
                     replacement = None
 
                     # --- Candidate Selection Logic ---
-                    if instr.mnemonic in ("xor", "test", "cmp", "xchg"):
+                    if instr.mnemonic in ("xor", "test", "cmp", "xchg", "add", "sub", "or"):
                         candidate_count += 1
 
                     # --- Mutation Rules (Semantic Substitution) ---
@@ -151,6 +166,7 @@ def build_engine(input_binary, output_binary, dry_run=False):
 
                     # Rule 3: CMP reg, 0 -> TEST reg, reg
                     # Both effectively set ZF based on the value in the register.
+                    # NOTE THIS RULE WILL BE IGNORED on 32 bit binaries
                     elif instr.mnemonic == "cmp":
                         if len(instr.operands) == 2 and instr.operands[1].type == X86_OP_IMM and instr.operands[1].imm == 0:
                             if instr.operands[0].type == X86_OP_REG:
@@ -169,7 +185,47 @@ def build_engine(input_binary, output_binary, dry_run=False):
                         reg_id1 = instr.operands[1].reg
                         reg_name0 = instr.reg_name(reg_id0)
                         reg_name1 = instr.reg_name(reg_id1)
-                        replacement = f"xchg {reg_name1}, {reg_name0}"                          
+                        replacement = f"xchg {reg_name1}, {reg_name0}"      
+
+                    # Rule 5: SUB reg, reg -> XOR reg, reg
+                    # Both zero the register and clear CF/OF. Exact same encoding length.
+                    elif (
+                        instr.id == X86_INS_SUB
+                        and len(instr.operands) == 2
+                        and same_register(instr.operands[0], instr.operands[1])
+                    ):
+                        replacement = f"xor {instr.op_str}"
+
+                    # Rule 6: OR reg, reg -> TEST reg, reg
+                    # Inverse of Rule 2. Both update flags similarly without changing the register value.
+                    elif (
+                        instr.id == X86_INS_OR
+                        and len(instr.operands) == 2
+                        and same_register(instr.operands[0], instr.operands[1])
+                    ):
+                        replacement = f"test {instr.op_str}"
+
+                    # Rule 7: ADD reg, 0 -> SUB reg, 0
+                    elif instr.mnemonic == "add":
+                        if (
+                            len(instr.operands) == 2 
+                            and instr.operands[1].type == X86_OP_IMM 
+                            and instr.operands[1].imm == 0
+                        ):
+                            if instr.operands[0].type == X86_OP_REG:
+                                reg_name = instr.reg_name(instr.operands[0].reg)
+                                replacement = f"sub {reg_name}, 0"
+
+                    # Rule 8: SUB reg, 0 -> ADD reg, 0
+                    elif instr.mnemonic == "sub":
+                        if (
+                            len(instr.operands) == 2 
+                            and instr.operands[1].type == X86_OP_IMM 
+                            and instr.operands[1].imm == 0
+                        ):
+                            if instr.operands[0].type == X86_OP_REG:
+                                reg_name = instr.reg_name(instr.operands[0].reg)
+                                replacement = f"add {reg_name}, 0"                 
 
                     if not replacement:
                         continue
